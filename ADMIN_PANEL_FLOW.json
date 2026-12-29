@@ -1,0 +1,275 @@
+{
+  "specVersion": "5.2.0",
+  "appName": "Kitchen PWA V5 — Admin Panel (admin.html)",
+  "purpose": "Complete working-flow blueprint for every Admin Panel screen, sidebar drawer group, modal, form field, action button, API contract, security rule, and workflow to build or update an Android Admin app.",
+  "entryFiles": [
+    "public/admin.html",
+    "server.js",
+    "lib/handlers.js",
+    "lib/store.js",
+    "lib/payments.js",
+    "lib/openwa.js",
+    "lib/seo.js",
+    "lib/legal.js"
+  ],
+  "apiTransport": {
+    "rpcEndpoint": "POST /api/rpc",
+    "authenticatedCall": {
+      "fn": "adminApi",
+      "args": ["<sessionToken>", "<action>", "<payloadObject>"],
+      "responseFormat": { "success": true, "data": {}, "message": "", "code": "OPTIONAL_ERROR_CODE" }
+    },
+    "restEndpoints": [
+      { "method": "GET", "path": "/api/admin/export-v5-zip", "auth": "Authorization: Bearer <sessionToken>", "purpose": "Downloads kitchen-pwa_V5.zip" },
+      { "method": "GET", "path": "/api/admin/export-guide-pdf", "auth": "Authorization: Bearer <sessionToken>", "purpose": "Downloads KITCHEN_V5_HOSTING_AND_APK_GUIDE.pdf" },
+      { "method": "POST", "path": "/api/webhooks/payment/:gateway", "auth": "Gateway signature", "purpose": "Payment gateway webhook receiver" }
+    ],
+    "googleAppsScript": {
+      "file": "01-apps-script/Admin.gs + V5Modules.gs",
+      "note": "Exact same adminApi action names work against Google Sheets backend."
+    }
+  },
+  "authAndSecurityFlow": {
+    "loginView": {
+      "controls": [
+        "Username input",
+        "Password input with Eye Show/Hide toggle button",
+        "Sign In button (calls adminApi with action 'login' or auth helper)",
+        "First-run Admin Setup (if NEEDS_SETUP is returned, lets owner claim initial username/password)",
+        "Forgot Password recovery flow (email OTP / mobile OTP via OpenWA)"
+      ],
+      "rpcFunctions": [
+        "adminRecoveryMethods",
+        "adminResetRequest",
+        "adminResetVerify",
+        "adminResetMobileRequest",
+        "adminResetMobileVerify",
+        "adminResetPassword"
+      ]
+    },
+    "criticalSettingsLock": {
+      "purpose": "Protects UPI, delivery radius, GPS enforcement, OTP, and admin email from accidental changes.",
+      "protectedKeys": [
+        "UPI ID", "UPI Name", "Delivery Charge Type", "Fixed Delivery Charge",
+        "Base Delivery Charge", "Per KM Charge", "Max Delivery Charge", "Delivery Slabs",
+        "Delivery Radius KM", "Require GPS", "Block Outside Radius", "Kitchen Latitude",
+        "Kitchen Longitude", "Area Validation", "Delivery City", "Mobile OTP Enabled",
+        "Require Mobile Verification", "Daily SMS Limit", "Admin Email"
+      ],
+      "actions": ["lockStatus", "unlock({ password, minutes: 15 })", "lock"],
+      "unlockModal": "In-app modal with password input + Eye Show/Hide toggle (default 15 min, max 60 min)."
+    },
+    "changePassword": { "action": "changePassword({ old, nw })", "validation": "New password min 8 chars; revokes existing sessions." }
+  },
+  "globalChromeAndControls": {
+    "topbar": [
+      { "control": "Hamburger Menu", "behavior": "Opens/closes sidebar drawer on mobile (also supports left-edge swipe gesture)." },
+      { "control": "Page Title", "behavior": "Updates dynamically with current view." },
+      { "control": "Auto-Refresh Toggle (#autoRefBtn)", "behavior": "ON by default — refreshes active view every 60 seconds. Automatically pauses while a modal is open or user is typing in an input/textarea/select." },
+      { "control": "Manual Refresh Button", "behavior": "Re-renders current view and updates header badges." },
+      { "control": "View Live Storefront", "behavior": "Directly navigates to index.html." }
+    ],
+    "collapsibleSidebarGroups": {
+      "storageKey": "kadmin_sb_groups",
+      "defaultOpen": { "core": true, "integrations": false, "menu": false, "admin": false },
+      "groups": [
+        { "id": "core", "label": "Core Operations", "views": ["dashboard", "orders", "followups", "notifications", "pipeline", "payments"] },
+        { "id": "integrations", "label": "Integrations & Growth", "views": ["gateways", "whatsapp", "seo"] },
+        { "id": "menu", "label": "Menu & Store", "views": ["dishes", "offers", "banners", "areas", "reviews", "customers"] },
+        { "id": "admin", "label": "Admin", "views": ["settings"] }
+      ]
+    },
+    "badges": {
+      "bdgPending": "Count of orders awaiting payment verification / approval.",
+      "bdgOverdue": "Count of overdue follow-ups."
+    }
+  },
+  "orderStageRules": {
+    "sequence": ["Order Received", "Payment Verified", "Preparing", "Ready", "Out for Delivery", "Delivered", "Cancel Order"],
+    "forwardOnly": true,
+    "lockedTerminalStages": ["Delivered", "Cancel Order"],
+    "uiBehavior": "Dropdown only enables forward stages. Admin must explicitly click the 'Save' button next to the dropdown to persist stage change (never auto-saves on accidental change). Backend also rejects reverse transitions."
+  },
+  "views": [
+    {
+      "id": "dashboard",
+      "title": "Dashboard",
+      "action": "dashboard",
+      "widgets": [
+        "KPI summary cards (today orders, today sales, pending verification, overdue follow-ups, etc.).",
+        "Quick action buttons (View Orders, WhatsApp, SEO, Payment Gateways)."
+      ]
+    },
+    {
+      "id": "orders",
+      "title": "Orders",
+      "actions": ["orders", "pipelineStats", "dashboard"],
+      "features": [
+        { "name": "Out-of-Radius Approval Alert Banner", "behavior": "Shown at top when any order has Payment Status = 'Awaiting Approval'. Prompts admin to review distance and Approve Req or Decline." },
+        { "name": "Search Bar (#ordSearch)", "behavior": "Filters by Order ID, Customer Name, or Mobile number." },
+        { "name": "Customer Column with Address & Copyable Location", "behavior": "Shows Customer Name, Mobile, Area, full Delivery Address + Landmark, Distance KM badge (green within radius / red 'Out of Radius' if exceeded), clickable '📍 Map (lat, lng)' link, and compact 'Copy Location' button (.act-copy-loc) using Clipboard API with hidden textarea fallback for WebView/iframe compatibility." },
+        { "name": "Stage Dropdown + Explicit Save Button", "behavior": "Forward-only 7-stage sequence. Calls setStatus({ orderId, value }). Updates badges after save." },
+        { "name": "Approve Req / Decline (for Awaiting Approval orders)", "behavior": "Approve Req opens in-app modal to enter Delivery Charge (₹) and calls approve({ orderId, value }). Sets GPS Status = 'APPROVED_OUT_OF_RADIUS' and Payment Status = 'Awaiting Payment' (or 'Awaiting Delivery Charge' if blank). Decline opens modal with optional reason and calls decline({ orderId, note }), setting Payment Status = 'Declined' and Order Status = 'Cancel Order'." },
+        { "name": "Receipt / View Proof Modal", "behavior": "Calls receipt({ orderId }). Displays uploaded receipt image (supports both Node URL and GAS base64 data+mime) or PDF preview alongside UPI Txn ID, with quick Verify/Reject actions." },
+        { "name": "Verify Pay / Reject Payment", "behavior": "Verify Pay calls confirmPayment({ orderId }). Reject opens modal with reason input and calls rejectPayment({ orderId, note })." },
+        { "name": "UPI QR Modal", "behavior": "Calls generateOrderQr({ orderId }). Shows QR, Copy UPI ID, Copy Payment Link." },
+        { "name": "Order Timeline Modal (with Analog Timer)", "behavior": "Opens openTimelineModal(orderId) — details documented separately below." },
+        { "name": "Quick WhatsApp (WA)", "behavior": "Opens template-based WhatsApp follow-up modal and logs sent messages via logWhatsappFollowup." }
+      ]
+    },
+    {
+      "id": "orderTimelineModal",
+      "title": "Order Timeline & Schedule Modal (shared by Orders & Order Follow-ups)",
+      "actions": ["orderTimeline({ orderId })", "updateFollowup({ orderId, stage, assignedAdmin, nextFollowupDate, nextFollowupTime, note })"],
+      "components": [
+        "Header box: Customer Name, Mobile, Final Amount, Payment Status, Preview Receipt button.",
+        "Address & Shared Location row directly below customer summary: Full Address + Landmark + Area, clickable '📍 Open Location on Map (lat, lng)' link, and 'Copy Location' button (#tlCopyLoc).",
+        "Order Stage selector (forward-only, disabled when terminal/locked).",
+        "Assigned Admin input.",
+        "Delivery / Follow-up Date input (defaults to today / same day).",
+        "Interactive Analog Clock Timer (ported from DKapoore/temp/analog_timer.html): SVG clock face with draggable clock hand, Hour/Minute mode toggle (auto-switches Hour -> Minute on release), AM/PM toggle, Start Timer countdown button, Reset button, live selected time status readout. Cleans up interval timer when modal closes.",
+        "Internal Note textarea (appends to history, never overwrites past notes).",
+        "Save Stage & Schedule button + Quick WhatsApp Follow-up button.",
+        "Chronological History list showing event type, new/previous stage badge, note, timestamp, channel, and actor."
+      ]
+    },
+    {
+      "id": "followups",
+      "title": "Order Follow-ups",
+      "actions": ["followups({ filter })", "pipelineStats"],
+      "tabs": ["ALL", "OVERDUE", "TODAY", "UPCOMING", "COMPLETED"],
+      "features": "Search by Order ID/mobile/name, filter by stage, shows Current/Previous stage, Next Follow-up date & time, Owner, Reminder badge (OVERDUE/TODAY/UPCOMING/COMPLETED), Latest Note, Update/History button (opens Order Timeline modal), and WA button."
+    },
+    {
+      "id": "notifications",
+      "title": "Notifications (In-App & WhatsApp)",
+      "actions": ["notifications", "orders", "sendNotification", "deleteNotification"],
+      "features": [
+        "Auto-populated dropdown of open (non-closed) orders so admin can pick a customer without typing their mobile number.",
+        "Target options: ALL customers or specific MOBILE.",
+        "Channels: In-App checkbox and/or WhatsApp checkbox.",
+        "Title, Message, Type (INFO / OFFER / ORDER / URGENT).",
+        "List of sent notifications with delete button."
+      ]
+    },
+    {
+      "id": "pipeline",
+      "title": "Pipeline",
+      "actions": ["pipelineStats", "savePipelineStages"],
+      "features": "Displays stage counts and allows editing pipeline stage visibility/metadata while maintaining canonical forward-only stage progression."
+    },
+    {
+      "id": "payments",
+      "title": "Payments",
+      "actions": ["paymentTransactions", "confirmPayment", "rejectPayment", "setDelivery"],
+      "features": "Lists payment transactions, status, gateway, mode, amount, external ref, verification info, and receipt inspection."
+    },
+    {
+      "id": "gateways",
+      "title": "Payment Gateways",
+      "actions": ["paymentGateways", "savePaymentGateway"],
+      "features": "Configure UPI Direct, Razorpay, Cashfree, PhonePe, Stripe, or custom gateways (enabled toggle, TEST/LIVE mode, public key, merchant ID, endpoint, callback/webhook URL, instructions). Secrets stay strictly server-side in env / Script Properties."
+    },
+    {
+      "id": "whatsapp",
+      "title": "WhatsApp Management & OpenWA-OTP",
+      "actions": ["whatsappSettings", "saveWhatsappSettings", "testOpenWaConnection", "sendTestOtp", "saveMessageTemplate", "deleteMessageTemplate", "logWhatsappFollowup", "smsStatus"],
+      "features": "Configure OpenWA gateway URL/session/settings, test connection, send test OTP, manage reusable WhatsApp message templates (CRUD), and view WhatsApp follow-up logs."
+    },
+    {
+      "id": "seo",
+      "title": "SEO Management",
+      "actions": ["getSeo", "saveSeo", "seoPreview"],
+      "features": "Manage meta title, description, keywords, canonical URL, favicon, OpenGraph settings, Schema.org LocalBusiness/Restaurant JSON-LD (including optional kitchen geo coordinates), robots.txt & sitemap preview."
+    },
+    {
+      "id": "dishes",
+      "title": "Dishes & Menu",
+      "actions": ["list({ sheet: 'DISHES' })", "save", "delete", "toggleAvail", "uploadImage"],
+      "features": "CRUD dishes with name, category, regular/offer price, description, image upload (JPG/PNG/WEBP), availability toggle."
+    },
+    {
+      "id": "offers",
+      "title": "Offers & Combos",
+      "actions": ["list({ sheet: 'OFFERS' })", "save", "delete", "toggleAvail", "uploadImage"],
+      "features": "CRUD combos/offers with image upload and availability toggle."
+    },
+    {
+      "id": "banners",
+      "title": "Banners",
+      "actions": ["list({ sheet: 'BANNERS' })", "save", "delete", "uploadImage"],
+      "features": "Manage home storefront promotional banners."
+    },
+    {
+      "id": "areas",
+      "title": "Delivery Areas",
+      "actions": ["list({ sheet: 'DELIVERY_AREAS' })", "save", "delete"],
+      "features": "Manage serviceable delivery areas and area-wise delivery charges."
+    },
+    {
+      "id": "reviews",
+      "title": "Reviews & FAQ",
+      "actions": ["list({ sheet: 'REVIEWS' })", "list({ sheet: 'FAQ' })", "save", "delete"],
+      "features": "Full create/edit/delete support for customer reviews and FAQ items, plus review section title/visibility."
+    },
+    {
+      "id": "customers",
+      "title": "Customers & Registered Profiles",
+      "actions": ["customers", "userProfiles"],
+      "columns": ["Name", "Mobile", "Saved / Last Address", "Profile ID", "Source (APP_PROFILE | ORDER)", "Orders Count", "Last Order", "Actions (Notify shortcut jumps straight to Notifications with customer's mobile pre-selected)"]
+    },
+    {
+      "id": "settings",
+      "title": "System Settings",
+      "actions": ["systemSettings", "settings", "kitchen", "kitchenOp", "saveSettings", "saveLocation", "getLegalPages", "resetLegalTemplate", "lockStatus", "unlock", "lock", "changePassword", "deliveryPreview", "blocked", "logs"],
+      "cards": [
+        {
+          "name": "Kitchen Operational Controls",
+          "buttons": ["Force Open", "Force Close", "Use Scheduled Hours", "Download V5 Export ZIP", "Download Hosting & APK Guide (PDF)"]
+        },
+        {
+          "name": "General Kitchen & UPI Settings",
+          "fields": ["Kitchen Name", "Tagline", "Delivery City*", "WhatsApp Number", "Contact Number", "Opening Hours", "Business Address", "UPI ID*", "UPI Merchant Name*"],
+          "notes": "*Protected critical fields require unlock first."
+        },
+        {
+          "name": "📍 Kitchen Location & Delivery Radius Limit",
+          "controls": [
+            "Saved Kitchen Location banner with 'Open Map' link, timestamp, and 'Copy' button.",
+            "📍 Use My Current Location button (fills Lat/Lng from device GPS).",
+            "Paste Google Maps Link input (auto-extracts @lat,lng, !3d!4d, or ?q=lat,lng server-side).",
+            "Kitchen Latitude & Kitchen Longitude inputs (6-decimal precision).",
+            "Delivery Radius Limit (KM) input (0.5 to 200 km, e.g., 15 km).",
+            "Max GPS Accuracy (meters) input (default 500m).",
+            "Checkbox: Block orders outside delivery radius (strictly checks customer distance vs kitchen location on checkout).",
+            "Checkbox: Allow outside-radius customers to Request Admin Approval.",
+            "Checkbox: Require live GPS location check on every order.",
+            "Save Location & Radius Settings button + inline Unlock Critical Settings button when locked."
+          ],
+          "backendCalls": ["saveLocation({ link | lat, lng })", "saveSettings({ values: { 'Delivery Radius KM', 'Max GPS Accuracy', 'Block Outside Radius', 'Allow Approval Requests', 'Require GPS' } })"]
+        },
+        {
+          "name": "Footer & Social Media Links",
+          "fields": ["Facebook Page URL", "Instagram Page URL", "YouTube Page URL", "WhatsApp Custom Link"],
+          "validation": "Must start with http:// or https:// if non-empty."
+        },
+        {
+          "name": "About Us, Terms & Refund Policy, Privacy Policy Editor",
+          "features": "Tabs for all 3 pages, dynamic placeholders ({{kitchen_name}}, {{city}}, {{address}}, {{delivery_area}}, {{whatsapp}}, {{opening_hours}}, {{email}}, {{year}}), Save Page Content, Preview Live Output, Reset to Pre-Designed Format (includes 40%–50% Preparing/Ready cancellation deduction & 48 working hours refund to same UPI ID)."
+        },
+        {
+          "name": "Database Collections Summary",
+          "features": "Live record counts for all V4 + V5 tables."
+        }
+      ]
+    }
+  ],
+  "androidAdminIntegrationNotes": [
+    "Store session token securely in EncryptedSharedPreferences (never plain SharedPreferences).",
+    "Implement ClipboardManager copy for the Copy Location button on Orders, Order Timeline, and Kitchen Location cards.",
+    "Request ACCESS_FINE_LOCATION when admin clicks 'Use My Current Location' to set the kitchen pin.",
+    "Implement DownloadManager / Storage Access Framework for downloading kitchen-pwa_V5.zip and PDF guide with Bearer token header.",
+    "Handle external Intents for Google Maps links, WhatsApp wa.me links, and storefront preview.",
+    "Respect the 60-second auto-refresh behavior: pause background polling while editing forms or modals to prevent overwriting unsaved input."
+  ]
+}

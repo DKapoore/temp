@@ -1,0 +1,309 @@
+{
+  "specVersion": "5.2.0",
+  "appName": "Kitchen PWA V5 — Customer App (index.html & track.html)",
+  "purpose": "Complete working-flow blueprint for every screen, button, field, API call, validation rule, state transition, permission, and edge case to build or update a native Android app (Kotlin/Compose, Flutter, React Native, or TWA/WebView).",
+  "entryFiles": [
+    "public/index.html",
+    "public/track.html",
+    "public/service-worker.js",
+    "public/manifest.json",
+    "public/config.js"
+  ],
+  "apiTransport": {
+    "nodeServer": {
+      "rpcEndpoint": "POST /api/rpc",
+      "requestFormat": { "fn": "<functionName>", "args": ["..."] },
+      "responseFormat": { "success": true, "data": {}, "message": "", "code": "OPTIONAL_ERROR_CODE" },
+      "qrFallbackEndpoint": "GET /api/qr?orderId=<ID>&amount=<AMT>",
+      "healthEndpoint": "GET /api/health"
+    },
+    "googleAppsScript": {
+      "mode": "window.KITCHEN_API (set via config.js)",
+      "note": "Same function names and argument arrays are forwarded to Code.gs doPost."
+    }
+  },
+  "androidPermissions": [
+    {
+      "permission": "android.permission.INTERNET",
+      "required": true,
+      "usedFor": "All RPC calls, loading images, QR fallback, external map/UPI/WhatsApp links."
+    },
+    {
+      "permission": "android.permission.ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION",
+      "required": "Conditional",
+      "usedFor": "1) Optional 'Use Live Location / Different Address' button during checkout. 2) Mandatory when admin enables 'Block Outside Radius' or 'Require GPS'."
+    },
+    {
+      "permission": "Camera / Gallery / File Picker (Photo Picker or ACTION_GET_CONTENT)",
+      "required": true,
+      "usedFor": "Uploading payment receipt screenshot (JPG, PNG, WEBP, or PDF) in Payment Proof step."
+    },
+    {
+      "permission": "Clipboard (ClipboardManager)",
+      "required": true,
+      "usedFor": "Copy UPI ID and Copy Payment Link buttons."
+    },
+    {
+      "permission": "External Intents (upi://pay, https://wa.me/, https://www.google.com/maps?q=)",
+      "required": true,
+      "usedFor": "Open UPI App for payment, WhatsApp contact, and opening shared map coordinates. Add <queries> entries on Android 11+."
+    },
+    {
+      "permission": "android.permission.POST_NOTIFICATIONS",
+      "required": "Optional (Android 13+)",
+      "usedFor": "Optional future push notifications; current app polls in-app notifications every 30s."
+    }
+  ],
+  "localStorageKeys": {
+    "kuser_profile": "JSON object: { name, mobile, address, profileId, optIn, synced }. Persisted on first-time mandatory registration and profile updates.",
+    "kuser_registered": "'1' once a valid profile is registered.",
+    "knotif_seen": "JSON array of up to 120 seen notification IDs (used to calculate unread badge count).",
+    "kcart": "JSON map of { [dishId]: quantity }.",
+    "kitchen_session": "JSON object of active unpaid order session: { orderId, token, state ('qr'|'proof'|'done'), ts, amount, pending, approval, ... }. Expires after 24h locally.",
+    "kview": "Preferred menu display layout: 'grid' | 'list'."
+  },
+  "orderStageSequence": {
+    "direction": "forward-only",
+    "stages": [
+      { "index": 0, "key": "Order Received", "subtitle": "We have your order", "color": "#315fca", "cancellableByCustomer": true, "cancellationPenalty": false },
+      { "index": 1, "key": "Payment Verified", "subtitle": "Your payment is confirmed", "color": "#0f8a6d", "cancellableByCustomer": true, "cancellationPenalty": false },
+      { "index": 2, "key": "Preparing", "subtitle": "Your items are being prepared", "color": "#c46f0a", "cancellableByCustomer": true, "cancellationPenalty": true, "deductionRange": "40%–50%" },
+      { "index": 3, "key": "Ready", "subtitle": "Packed and ready to leave", "color": "#7552c7", "cancellableByCustomer": true, "cancellationPenalty": true, "deductionRange": "40%–50%" },
+      { "index": 4, "key": "Out for Delivery", "subtitle": "Your order is on the way", "color": "#1479a0", "animatedRider": true, "cancellableByCustomer": false },
+      { "index": 5, "key": "Delivered", "subtitle": "Order reached you", "color": "#23833f", "terminal": true, "cancellableByCustomer": false },
+      { "index": -1, "key": "Cancel Order", "subtitle": "Order cancelled", "terminal": true, "cancellableByCustomer": false, "refundNote": "Eligible refund within 48 working hours to the same UPI ID used for payment." }
+    ],
+    "visualStates": {
+      "done": "Green checkmark icon, solid colored card border, badge '✓ Completed'.",
+      "active": "Stage SVG icon, highlighted border & glow, badge '● In Progress' (+ animated rider on Out for Delivery).",
+      "locked": "Greyed-out card, dashed border, lock icon, badge 'Blocked' (or 'Stopped' if order is cancelled)."
+    },
+    "legacyStatusAliases": {
+      "New Order": 0,
+      "Advance Payment Pending": 0,
+      "Advance Payment Received": 1,
+      "Order Confirmed": 1,
+      "Confirmed": 1,
+      "Preparation Started": 2,
+      "Preparation Completed": 2,
+      "Ready for Delivery": 3,
+      "Payment Completed": 5,
+      "Closed": 5,
+      "Cancelled": -1
+    }
+  },
+  "appBootFlow": [
+    "1. Call getPublicData([]) to fetch settings, extras (kitchen open/closed status, GPS radius config, mobileOtp config, FSSAI, areaCharges, reviews, faqs, seo, gateways, pipelineStages), dishes, offers, and banners.",
+    "2. Apply branding colors, logo, kitchen name, legal pages, social links, and render storefront.",
+    "3. Check kuser_profile in localStorage. If missing or invalid (name < 2 chars or invalid 10-digit Indian mobile), force-open 'Create Your Profile' modal (cannot dismiss via Close, Escape, or backdrop).",
+    "4. Once valid profile exists, pre-fill checkout (#fn, #fm, #fa) and tracking (#tm) forms, load in-app notifications immediately and poll every 30 seconds.",
+    "5. Check kitchen_session in localStorage; if an unpaid order session exists (< 24h old), display Resume Order banner on home.",
+    "6. Register service-worker.js (cache 'kitchen-v5-shell-v4', network-first for HTML, never caches /api/* or /admin*)."
+  ],
+  "screensAndModals": [
+    {
+      "id": "home",
+      "title": "Home / Storefront",
+      "options": [
+        { "control": "Top Header — Menu Drawer Button", "behavior": "Opens slide-out navigation drawer (#dwr). Also supports touch edge-swipe from right edge to open, swipe right to close." },
+        { "control": "Top Header — Notification Bell (#notifBtn)", "behavior": "Shows unread badge (#notifBadge). Opens Notifications sheet; requires valid profile first. Marks loaded IDs as seen after 400ms." },
+        { "control": "Top Header — Profile Icon (#profBtn)", "behavior": "Opens My Profile sheet in editable mode (or mandatory mode if not yet registered)." },
+        { "control": "Kitchen Status Banner", "behavior": "Shows Open/Closed status from X.kitchenStatus. When closed, blocks new order submission." },
+        { "control": "Resume Unfinished Order Banner (#resume)", "behavior": "Displayed if kitchen_session exists and state !== 'done'. Actions: Resume (reopens Payment sheet) or Start New Order (calls cancelSession and clears local session)." },
+        { "control": "Banners Carousel", "behavior": "Renders active promotional banners from getPublicData." },
+        { "control": "Menu Carousel & Category Chips", "behavior": "Filters dishes by category ('All' + dynamic categories). Grid/List view toggle saved to localStorage.kview." },
+        { "control": "Dish Card Controls", "behavior": "Quantity stepper (− / + clamped between 1 and Max Quantity setting), Add to Order button (calls openForm(dishId) or adds to cart)." },
+        { "control": "Offers & Combos Section", "behavior": "Shows active offers/combos with regular vs offer price and discount; orderable into same cart." },
+        { "control": "Customer Reviews Section (#revs)", "behavior": "Shown when setting 'Show Reviews' is true; displays title and admin-managed reviews." },
+        { "control": "Floating Cart Bar (#cartbar)", "behavior": "Shown when cart has items, home is active, and no checkout/payment/success sheet is open. Displays item count, total, and 'View Order ›' button." },
+        { "control": "Footer & Social Icons (#fsoc)", "behavior": "Links to Facebook, Instagram, YouTube, WhatsApp (only shown if URL/number configured) plus navigation to About Us, FAQ, Terms & Refund Policy, Privacy Policy. No /admin link is ever shown in customer app." }
+      ],
+      "scrollingBehavior": "Standard full-page vertical scroll on html/body (overflow-y: auto; overflow-x: clip; no overscroll lock). Sheets scroll internally while page scrolls normally on mobile/PWA/desktop."
+    },
+    {
+      "id": "dwr",
+      "title": "Navigation Drawer",
+      "items": [
+        { "label": "Home", "action": "Switches to #home view." },
+        { "label": "Menu / Dishes", "action": "Scrolls/switches to menu section." },
+        { "label": "Offers", "action": "Scrolls/switches to offers section." },
+        { "label": "Track My Order", "action": "Switches to #trackv view." },
+        { "label": "Delivery Areas", "action": "Opens #dSheet dialog listing serviceable areas and charges." },
+        { "label": "FAQ", "action": "Switches to #faqv view." },
+        { "label": "About Us", "action": "Switches to #aboutv view (logo, story, FSSAI if visible, delivery areas, opening hours, contact, WhatsApp button)." },
+        { "label": "Terms & Refund Policy", "action": "Switches to #termsv view with highlighted 48-working-hour UPI refund & 40%–50% Preparing/Ready cancellation note." },
+        { "label": "Privacy Policy", "action": "Switches to #privv view listing collected data including optional GPS." },
+        { "label": "Contact / WhatsApp", "action": "Opens WhatsApp link (https://wa.me/<number>)." }
+      ]
+    },
+    {
+      "id": "profSheet",
+      "title": "Create Your Profile / My Profile",
+      "mandatoryOnFirstVisit": true,
+      "fields": [
+        { "id": "pfName", "label": "Full Name *", "validation": "Trimmed length >= 2, max 80." },
+        { "id": "pfMob", "label": "Mobile Number (10 digits) *", "validation": "Indian 10-digit mobile matching /^[6-9]\\d{9}$/. Auto-strips non-digits and leading +91/0." },
+        { "id": "pfAddr", "label": "Delivery Address (auto-fills on orders)", "type": "textarea", "maxLength": 300, "required": false, "behavior": "Saved to backend profile and CUSTOMERS.Last Address. Auto-fills checkout address (#fa) on every new order." },
+        { "id": "pfOpt", "label": "Receive in-app & kitchen updates", "type": "checkbox", "default": true }
+      ],
+      "rpcCall": {
+        "fn": "saveCustomerProfile",
+        "args": [{ "name": "string", "mobile": "10-digit string", "address": "string", "optIn": "boolean" }],
+        "response": { "profile": { "name": "string", "mobile": "string", "address": "string", "profileId": "USR-XXX", "optIn": "boolean", "updatedAt": "ISO" } }
+      },
+      "postSaveBehavior": [
+        "Saves profile to localStorage.kuser_profile and sets kuser_registered='1'.",
+        "Immediately auto-fills #fn, #fm, #fa, and #tm.",
+        "Loads notifications for this mobile number and closes modal after short confirmation message."
+      ]
+    },
+    {
+      "id": "notifSheet",
+      "title": "Notifications Sheet",
+      "rpcCall": {
+        "fn": "getCustomerNotifications",
+        "args": ["<10-digit mobile or empty>"],
+        "response": { "notifications": [{ "id": "string", "title": "string", "message": "string", "type": "INFO|OFFER|ORDER|URGENT", "target": "ALL|MOBILE", "createdAt": "ISO" }] }
+      },
+      "behavior": "Polled every 30s. Filters server-side to APP channel and ALL or matching mobile. Marks seen in localStorage.knotif_seen."
+    },
+    {
+      "id": "fSheet",
+      "title": "Order Checkout Form",
+      "autoFillFromProfile": ["fn (Name)", "fm (Mobile)", "fa (Saved Delivery Address)"],
+      "optionsAndFields": [
+        { "id": "fitems", "label": "Cart Line Items", "behavior": "Inline − / + quantity controls and × remove button. Closing/emptying cart closes sheet." },
+        { "id": "addmore", "label": "+ Add more dishes", "behavior": "Closes sheet while preserving cart." },
+        { "id": "fn", "label": "Full Name *", "required": true },
+        { "id": "fm", "label": "Mobile Number (WhatsApp) *", "required": true, "validation": "Valid 10-digit Indian mobile." },
+        { "id": "mvbox", "label": "Mobile OTP Verification", "shownWhen": "X.mobileOtp.required is true", "rpcCalls": ["customerOtpSend([mobile])", "customerOtpVerify([mobile, otp])"], "notes": "45s resend cooldown. Changing mobile clears verified token." },
+        { "id": "fc", "label": "City (Locked)", "readonly": true, "notes": "Set by kitchen admin; backend validates CITY_MISMATCH." },
+        { "id": "fas / far", "label": "Delivery Area *", "behavior": "Dropdown when area validation is configured, else text input with datalist. Recalculates AREA-based delivery charge on change." },
+        { "id": "fa", "label": "Full Delivery Address *", "required": true, "behavior": "Auto-filled from profile address. Fully editable for one-time different delivery address (does not overwrite saved profile address)." },
+        { "id": "useLiveLocBtn", "label": "📍 Use Live Location / Different Address", "behavior": "Requests browser/OS GPS permission (enableHighAccuracy: true, timeout: 15s, maximumAge: 0). Saves selectedGps = { lat, lng, acc, permission: 'Granted' }, renders green confirmation box with lat/lng, ±accuracy, 'Open in Maps' link, and 'Remove location' button. Focuses #fa so user can edit/enter different address." },
+        { "id": "useSavedAddrBtn", "label": "Use Saved Profile Address", "shownWhen": "Saved address exists and current address differs or live location is attached", "behavior": "Restores saved profile address and clears selectedGps." },
+        { "id": "fl", "label": "Landmark", "required": false },
+        { "id": "fno", "label": "Delivery note / special instructions", "required": false },
+        { "id": "fsum", "label": "Order Summary", "behavior": "Shows Subtotal, Discount, Delivery (fixed / area / distance / 'Confirmed by kitchen'), and Total." }
+      ],
+      "gpsAndRadiusCheckFlow": [
+        "When user submits (#fgo):",
+        "1. If admin enabled 'Block Outside Radius' (with valid Kitchen Latitude/Longitude & Delivery Radius KM) OR 'Require GPS', app checks selectedGps; if missing or accuracy > Max GPS Accuracy, prompts OS location permission.",
+        "2. Sends createOrder with gps object (always attached if user clicked Use Live Location, even when radius blocking is OFF).",
+        "3. Backend computes Haversine distance from saved Kitchen Latitude/Longitude to customer lat/lng.",
+        "4. If distance > Delivery Radius KM and Block Outside Radius is TRUE:",
+        "   - Returns OUTSIDE_RADIUS with { distance, radius, canRequest }.",
+        "   - If canRequest is FALSE: order is strictly blocked with clear distance message.",
+        "   - If canRequest is TRUE: UI shows 'Request admin approval' button (#greq) which resubmits createOrder with requestApproval: true, creating order in 'Awaiting Approval' status.",
+        "5. If missing GPS when Block Outside Radius or Require GPS is TRUE, backend returns GPS_REQUIRED.",
+        "6. On success, clears cart and selectedGps, saves kitchen_session, and opens Payment sheet (#pSheet)."
+      ],
+      "rpcCall": {
+        "fn": "createOrder",
+        "args": [{ "token": "unique session token", "items": [{ "dishId": "D001", "qty": 1 }], "name": "string", "mobile": "10-digit", "mobileToken": "optional OTP token", "city": "string", "address": "string", "area": "string", "landmark": "string", "note": "string", "gps": "{ lat, lng, acc, permission: 'Granted' } | null", "requestApproval": "boolean" }],
+        "errorCodes": ["KITCHEN_CLOSED", "CITY_MISMATCH", "AREA_UNAVAILABLE", "MOBILE_NOT_VERIFIED", "GPS_REQUIRED", "GPS_INVALID", "GPS_INACCURATE", "OUTSIDE_RADIUS"]
+      }
+    },
+    {
+      "id": "pSheet",
+      "title": "Payment & Proof Upload Sheet",
+      "states": {
+        "waiting": "Shown when paymentStatus is 'Awaiting Delivery Charge' or 'Awaiting Approval'. Includes 'Check again' button calling getSession([orderId, token]).",
+        "expired": "Shown when session expiry timestamp passed. Offers 'Get new QR' (calls renewSession) and 'I already paid' (jumps to proof upload).",
+        "qr": "Shows Order #, dishes, name, mobile, full address + landmark, clickable '📍 View Shared Location on Map' link (if locationUrl exists), price breakdown, FSSAI, UPI QR code (QRCode.js with /api/qr fallback), UPI ID, expiry time, enabled payment gateways list, Copy UPI ID, Copy Pay Link, Open UPI App (upi://pay?...), Download QR Card (canvas PNG), 4-step payment instructions, and 'I Have Paid' button.",
+        "proof": "File input (#rf) accepting JPG/PNG/WEBP/PDF (client compresses images to max 1400px JPEG q=0.8), optional UPI Transaction/Reference ID (#tx), and 'Submit Order' button."
+      },
+      "rpcCalls": [
+        "getSession([orderId, token])",
+        "renewSession([orderId, token])",
+        "cancelSession([orderId, token])",
+        "submitPayment([{ orderId, token, txnId, amount, mime, base64 }])"
+      ],
+      "errorCodes": ["AMOUNT_CHANGED", "AWAITING_APPROVAL"]
+    },
+    {
+      "id": "sSheet",
+      "title": "Order Submitted Confirmation Sheet",
+      "options": [
+        { "control": "Order ID Display (#sid)", "behavior": "Prompts user to save Order ID." },
+        { "control": "Track Order (#strk)", "behavior": "Navigates to #trackv, fills Order ID & mobile, automatically runs check status." },
+        { "control": "Back to Home (#sbk)", "behavior": "Closes sheets and returns to #home." },
+        { "control": "WhatsApp Us", "behavior": "Opens WhatsApp link." }
+      ]
+    },
+    {
+      "id": "trackv_and_track_html",
+      "title": "Order Tracking Journey (index.html #trackv & standalone track.html)",
+      "rpcCall": {
+        "fn": "getOrderStatus",
+        "args": ["<orderId>", "<10-digit mobile>"],
+        "response": {
+          "orderId": "string",
+          "name": "string",
+          "address": "string",
+          "landmark": "string",
+          "area": "string",
+          "lat": "string",
+          "lng": "string",
+          "locationUrl": "https://www.google.com/maps?q=lat,lng | ''",
+          "dish": "string",
+          "paymentStatus": "string",
+          "status": "Order Received|Payment Verified|Preparing|Ready|Out for Delivery|Delivered|Cancel Order",
+          "tracking": "optional external URL",
+          "amount": "number",
+          "paid": "number",
+          "delivery": "number",
+          "upiId": "string",
+          "upiName": "string",
+          "upiUri": "string",
+          "timeline": [{ "stage": "string", "at": "ISO", "eventType": "string" }]
+        }
+      },
+      "uiComponents": [
+        "Order Summary header with Order ID, status, dish, amount, paymentStatus, Delivery Address (+ landmark/area), and clickable '📍 Open Location on Map (lat, lng)' link.",
+        "Progress bar: 'Unlocked: X / 6' and percentage.",
+        "6-stage vertical Order Journey cards (Order Received → Payment Verified → Preparing → Ready → Out for Delivery [animated rider] → Delivered) showing locked/active/completed state.",
+        "Balance payment UPI QR box if (amount - paid) > 0 and order is not cancelled/rejected.",
+        "External 'Track Delivery' button if admin set a tracking URL.",
+        "Live Timeline / Order History list.",
+        "Persistent Cancellation & Refund Policy note card (40%–50% deduction on Preparing/Ready; refund within 48 working hours to same UPI ID).",
+        "Cancel Order button (shown only when NOT cancelled AND stage index < 4, i.e., hidden on Out for Delivery, Delivered, Cancel Order)."
+      ]
+    },
+    {
+      "id": "cancelSheet_and_cancelBg",
+      "title": "Cancel Order Confirmation Modal",
+      "note": "In-app modal (never window.confirm).",
+      "behavior": [
+        "If current stage is 'Preparing' or 'Ready' (or legacy equivalent): shows prominent warning banner explaining 40%–50% deduction and estimated balance refund range (min = base - round(base*0.5), max = base - round(base*0.4)), plus 48 working hours refund to same UPI ID note.",
+        "If current stage is 'Order Received' or 'Payment Verified': shows standard confirmation + 48 working hours refund to same UPI ID note.",
+        "Optional reason textarea (max 200-250 chars).",
+        "Buttons: 'Keep Order' (closes modal) and 'Yes, Cancel Order' (calls cancelCustomerOrder)."
+      ],
+      "rpcCall": {
+        "fn": "cancelCustomerOrder",
+        "args": ["<orderId>", "<10-digit mobile>", "<optional reason>"],
+        "response": {
+          "orderId": "string",
+          "status": "Cancel Order",
+          "previousStage": "string",
+          "isPreparationPenalty": "boolean",
+          "deductionRange": "'40%–50%' | '0%'",
+          "refundWindowHours": 48,
+          "estimatedRefundMin": "number",
+          "estimatedRefundMax": "number",
+          "refundNote": "string"
+        },
+        "blockedStages": ["Out for Delivery", "Delivered", "Cancel Order"]
+      }
+    }
+  ],
+  "androidIntegrationNotes": [
+    "In Android WebView, implement WebChromeClient.onGeolocationPermissionsShowPrompt to forward GPS permission requests for Live Location & delivery radius verification.",
+    "Implement WebChromeClient.onShowFileChooser for payment receipt screenshot/PDF upload.",
+    "Override shouldOverrideUrlLoading to launch external Intents for upi://pay, https://wa.me/, https://www.google.com/maps, and social URLs.",
+    "Enable DOM storage (domStorageEnabled = true) so localStorage keys persist across app restarts.",
+    "Use native AlertDialog / ModalBottomSheet for cancel confirmation and never rely on JS window.confirm or window.alert.",
+    "If building native Kotlin/Compose or Flutter, consume POST /api/rpc directly using the exact RPC names, payloads, and error codes listed above."
+  ]
+}

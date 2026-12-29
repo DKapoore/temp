@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interactive Analog Timer</title>
+<style>
+:root{color-scheme:light;--bg:#f3f6fb;--panel:#ffffff;--muted:#68758a;--accent:#167d72;--line:#d5deea}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at top,#ffffff,#e9eff7 72%);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172235}
+.app{width:min(100%,480px);padding:24px;background:rgba(255,255,255,.97);border:1px solid #d9e1ec;border-radius:24px;box-shadow:0 24px 70px #1c355022}
+h1{font-size:23px;margin:0 0 5px;text-align:center}.sub{text-align:center;color:var(--muted);font-size:13px;margin-bottom:20px}
+.display{text-align:center;font-variant-numeric:tabular-nums;font-size:38px;font-weight:700;letter-spacing:1px;margin:8px 0 16px}
+.controls{display:flex;justify-content:center;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+button{border:1px solid var(--line);background:#f0f4f9;color:#26364c;padding:10px 15px;border-radius:12px;font:600 14px inherit;cursor:pointer;transition:.15s}
+button:hover{border-color:var(--accent)}button.active{background:var(--accent);color:#ffffff;border-color:var(--accent)}
+.clock-wrap{width:min(100%,350px);margin:auto;position:relative;touch-action:none}
+svg{width:100%;height:auto;display:block;overflow:visible;touch-action:none;user-select:none}
+.face{fill:#f8fbff;stroke:#c8d3e2;stroke-width:2}
+.tick{stroke:#b4c1d1;stroke-width:2}.tick.major{stroke:#71839b;stroke-width:3}
+.number{fill:#34445c;font-size:15px;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+.number.selected{fill:var(--accent);font-weight:800}
+.hand{stroke:var(--accent);stroke-width:4;stroke-linecap:round}
+.hand-cap{fill:#e9fffb;stroke:var(--accent);stroke-width:3}
+.center-dot{fill:var(--accent)}
+.hint{text-align:center;color:var(--muted);font-size:12px;margin:14px 0 18px}
+.bottom{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
+#ampm{min-width:75px}
+#start{background:var(--accent);color:#ffffff;border-color:var(--accent);min-width:130px}
+#reset{#ffffff}
+.status{text-align:center;margin-top:18px;min-height:24px;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.note{margin-top:14px;text-align:center;color:var(--muted);font-size:11px;line-height:1.5}
+@media(max-width:420px){.app{padding:18px}.display{font-size:32px}}
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>Analog Timer</h1>
+  <div class="sub">Clock hand ko drag karke time set karein</div>
+  <div class="display" id="display">12:00 AM</div>
+  <div class="controls">
+    <button id="hourMode" class="active" type="button">Hour</button>
+    <button id="minuteMode" type="button">Minute</button>
+  </div>
+  <div class="clock-wrap">
+    <svg id="clock" viewBox="0 0 320 320" role="img" aria-label="Interactive analog time picker">
+      <circle class="face" cx="160" cy="160" r="145"/>
+      <g id="ticks"></g>
+      <g id="numbers"></g>
+      <line id="hand" class="hand" x1="160" y1="160" x2="160" y2="45"/>
+      <circle class="hand-cap" cx="160" cy="160" r="7"/>
+      <circle id="knob" class="center-dot" cx="160" cy="45" r="7"/>
+    </svg>
+  </div>
+  <div class="hint" id="hint">Hour select karne ke liye number ya hand drag karein</div>
+  <div class="bottom">
+    <button id="ampm" type="button">AM</button>
+    <button id="start" type="button">Start Timer</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+  <div class="status" id="status" aria-live="polite">Selected time: 12:00 AM</div>
+  <div class="note">Timer selected time tak countdown karega. Agar selected time aaj nikal chuka hai, to next day tak countdown hoga.</div>
+</main>
+<script>
+(() => {
+ const NS='http://www.w3.org/2000/svg', cx=160, cy=160, radius=115;
+ const clock=document.getElementById('clock'), ticks=document.getElementById('ticks'), numbers=document.getElementById('numbers');
+ const hand=document.getElementById('hand'), knob=document.getElementById('knob');
+ const display=document.getElementById('display'), hint=document.getElementById('hint'), status=document.getElementById('status');
+ const hourBtn=document.getElementById('hourMode'), minuteBtn=document.getElementById('minuteMode'), ampmBtn=document.getElementById('ampm');
+ let hour=12, minute=0, mode='hour', isDragging=false, timer=null, targetTime=null;
+
+ function el(tag,attrs,parent){const n=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));parent.appendChild(n);return n}
+ for(let i=0;i<60;i++){
+   const a=i*Math.PI/30-Math.PI/2, r1=i%5===0?132:137, r2= i%5===0?143:141;
+   el('line',{x1:cx+Math.cos(a)*r1,y1:cy+Math.sin(a)*r1,x2:cx+Math.cos(a)*r2,y2:cy+Math.sin(a)*r2,class:i%5===0?'tick major':'tick'},ticks);
+ }
+ function renderNumbers(){
+   numbers.innerHTML='';
+   for(let i=1;i<=12;i++){
+     const a=i*Math.PI/6-Math.PI/2, x=cx+Math.cos(a)*radius, y=cy+Math.sin(a)*radius;
+     const value=mode==='hour'?i:i*5;
+     const t=el('text',{x,y,class:'number','data-value':value},numbers);
+     t.textContent=value;
+   }
+ }
+ function fmt(){return `${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')} ${ampmBtn.textContent}`}
+ function update(){
+   display.textContent=fmt();
+   if(mode==='hour'){
+     const a=(hour%12)*Math.PI/6-Math.PI/2;
+     hand.setAttribute('x2',cx+Math.cos(a)*90);hand.setAttribute('y2',cy+Math.sin(a)*90);
+     knob.setAttribute('cx',cx+Math.cos(a)*90);knob.setAttribute('cy',cy+Math.sin(a)*90);
+   }else{
+     const a=(minute===0?60:minute)*Math.PI/30-Math.PI/2;
+     hand.setAttribute('x2',cx+Math.cos(a)*115);hand.setAttribute('y2',cy+Math.sin(a)*115);
+     knob.setAttribute('cx',cx+Math.cos(a)*115);knob.setAttribute('cy',cy+Math.sin(a)*115);
+   }
+   [...numbers.children].forEach(n=>n.classList.toggle('selected',Number(n.dataset.value)===(mode==='hour'?hour:(minute===0?60:minute))));
+   status.textContent=`Selected time: ${fmt()}`;
+ }
+ function setMode(m){
+   mode=m;renderNumbers();hourBtn.classList.toggle('active',m==='hour');minuteBtn.classList.toggle('active',m==='minute');
+   hint.textContent=m==='hour'?'Hour 1–12 select karein; selection ke baad Minute mode automatic khulega':'Minute 5–60 select karein (60 = 00 minutes)';
+   update();
+ }
+ function chooseFromPoint(clientX,clientY){
+   const rect=clock.getBoundingClientRect(), scale=320/rect.width;
+   const x=(clientX-rect.left)*scale-cx, y=(clientY-rect.top)*scale-cy;
+   let deg=Math.atan2(y,x)*180/Math.PI+90;if(deg<0)deg+=360;
+   if(mode==='hour'){
+     let h=Math.round(deg/30)%12;hour=h===0?12:h;
+   }else minute=(Math.round(deg/30)*5)%60;
+   update();
+ }
+ clock.addEventListener('pointerdown',e=>{isDragging=true;clock.setPointerCapture(e.pointerId);chooseFromPoint(e.clientX,e.clientY)});
+ clock.addEventListener('pointermove',e=>{if(isDragging)chooseFromPoint(e.clientX,e.clientY)});
+ clock.addEventListener('pointerup',()=>{if(isDragging && mode==='hour')setMode('minute');isDragging=false;});
+ clock.addEventListener('pointercancel',()=>isDragging=false);
+ hourBtn.addEventListener('click',()=>setMode('hour'));
+ minuteBtn.addEventListener('click',()=>setMode('minute'));
+ ampmBtn.addEventListener('click',()=>{ampmBtn.textContent=ampmBtn.textContent==='AM'?'PM':'AM';update()});
+ numbers.addEventListener('click',e=>{const n=e.target.closest('[data-value]');if(!n)return;const v=Number(n.dataset.value);if(mode==='hour')hour=v;else minute=(v%12)*5;update()});
+ function stopTimer(){if(timer){clearInterval(timer);timer=null}targetTime=null}
+ function startTimer(){
+   stopTimer();
+   const now=new Date(), target=new Date(now);
+   let h=hour%12+(ampmBtn.textContent==='PM'?12:0);
+   target.setHours(h,minute,0,0);
+   if(target<=now)target.setDate(target.getDate()+1);
+   targetTime=target;
+   status.textContent='Countdown starting…';
+   timer=setInterval(()=>{
+     const diff=targetTime-Date.now();
+     if(diff<=0){stopTimer();status.textContent='Time reached!';display.textContent='00:00';return}
+     const total=Math.floor(diff/1000), hh=Math.floor(total/3600), mm=Math.floor((total%3600)/60), ss=total%60;
+     status.textContent=`Remaining: ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;
+   },250);
+ }
+ document.getElementById('start').addEventListener('click',startTimer);
+ document.getElementById('reset').addEventListener('click',()=>{stopTimer();hour=12;minute=0;ampmBtn.textContent='AM';setMode('hour');status.textContent='Selected time: 12:00 AM'});
+ update();
+})();
+</script>
+</body>
+</html>

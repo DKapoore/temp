@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Your Order Journey</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{display:flex;align-items:center;justify-content:center;background:#dfe4ee;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#172033;overflow:hidden}
+  .screen{width:min(100vw,56.25vh);height:min(100vh,177.78vw);width:min(100vw,56.25dvh);height:min(100dvh,177.78vw);container-type:size;background:#fff}
+  .inner{height:100%;display:flex;flex-direction:column;padding:4cqh 7cqw 3cqh}
+  header{text-align:center;margin-bottom:2.5cqh}
+  h1{font-size:3.4cqh;letter-spacing:-.02em;margin-bottom:.6cqh}
+  header p{font-size:1.7cqh;color:#667089}
+  ol{list-style:none;flex:1;display:flex;flex-direction:column}
+  li{flex:1;display:flex;align-items:center;gap:4.5cqw;position:relative}
+  /* connector: runs from one icon to the next, blending both colours */
+  li:not(:last-child)::after{content:"";position:absolute;left:calc(3.2cqh - 2px);width:4px;top:calc(50% + 3.2cqh);height:calc(100% - 6.4cqh);border-radius:4px;background:linear-gradient(var(--c),var(--next))}
+  .icon{flex:none;width:6.4cqh;height:6.4cqh;border-radius:50%;display:grid;place-items:center;background:var(--c);color:#fff;box-shadow:0 .8cqh 1.6cqh -.6cqh var(--c)}
+  .icon svg{width:3.5cqh;height:3.5cqh}
+  svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .soft{fill:currentColor;fill-opacity:.25}
+  .card{flex:1;padding:1.6cqh 4cqw;border-radius:2cqh;background:color-mix(in srgb,var(--c) 9%,#fff)}
+  .card b{display:block;font-size:2.2cqh}
+  .card span{display:block;font-size:1.55cqh;color:#566079;margin-top:.4cqh}
+  .cancel{margin-top:2cqh;height:6.8cqh;flex:none;display:flex;align-items:center;justify-content:center;gap:2.5cqw;border:2px solid #d9444f;border-radius:2cqh;background:#fff;color:#c4303c;font:700 2cqh system-ui,sans-serif;cursor:pointer}
+  .cancel:active{background:#fdecee}
+  .cancel:focus-visible{outline:3px solid #172033;outline-offset:2px}
+  .cancel svg{width:3.2cqh;height:3.2cqh}
+  .rider{position:absolute;z-index:2;left:calc(3.2cqh - 2.1cqh);width:4.2cqh;height:4.2cqh;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1479a0;border:2px solid currentColor;top:calc(50% + 3.2cqh);animation:ride 2.4s ease-in-out infinite}
+  .rider svg{width:3cqh;height:3cqh}
+  @keyframes ride{to{top:calc(150% - 7.4cqh)}}
+  @media(prefers-reduced-motion:reduce){.rider{animation:none;top:calc(100% - 2.1cqh)}}
+</style>
+</head>
+<body>
+<main class="screen">
+ <div class="inner">
+  <header>
+    <h1>Your Order Journey</h1>
+    <p>From order confirmation to successful delivery</p>
+  </header>
+  <ol aria-label="Order stages">
+    <li style="--c:#315fca;--next:#0f8a6d">
+      <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="soft" x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2.5" width="6" height="3.5" rx="1"/><path d="M8.5 11h7M8.5 15h5"/></svg></div>
+      <div class="card"><b>Order Received</b><span>We have your order</span></div>
+    </li>
+    <li style="--c:#0f8a6d;--next:#c46f0a">
+      <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="soft" d="M12 2.5 20 6v6c0 5-3.500 8-8 9.500C7.500 20 4 17 4 12V6z"/><path d="m8.5 12 2.500 2.500 4.500-5"/></svg></div>
+      <div class="card"><b>Payment Verified</b><span>Your payment is confirmed</span></div>
+    </li>
+    <li style="--c:#c46f0a;--next:#7552c7">
+      <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="soft" d="M3.500 10h17l-1.500 11H5z"/><path d="M8 10l3-7M16 10l-3-7M9 14v3M12 14v3M15 14v3"/></svg></div>
+      <div class="card"><b>Preparing</b><span>Your items are being packed</span></div>
+    </li>
+    <li style="--c:#7552c7;--next:#1479a0">
+      <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="soft" d="M12 3 21 7.500v9L12 21l-9-4.500v-9z"/><path d="M3 7.500 12 12l9-4.500M12 12v9M7.500 5.200l9 4.500"/></svg></div>
+      <div class="card"><b>Ready</b><span>Packed and ready to leave</span></div>
+    </li>
+    <li style="--c:#1479a0;--next:#23833f">
+      <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="17" r="3.5"/><circle cx="19" cy="17" r="3.5"/><path fill="currentColor" d="M2 9.5h7.5L11 11l3-2.5h3l1 3-3.500 5.500H9.500L8 13.500 3.500 12z"/><path d="M5 17l3-3.500M19 17 15.500 6H13"/></svg></div>
+      <div class="card"><b>Out for Delivery</b><span>Your order is on the way</span></div>
+      <div class="rider" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="5" cy="17" r="3.5"/><circle cx="19" cy="17" r="3.5"/><path fill="currentColor" d="M2 9.5h7.5L11 11l3-2.5h3l1 3-3.500 5.500H9.500L8 13.500 3.500 12z"/><path d="M5 17l3-3.500M19 17 15.500 6H13"/></svg></div>
+    </li>
+    <li style="--c:#23833f">
+      <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="soft" d="M3 11 12 3.500l9 7.500v10H3z"/><path d="m8 14.500 3 3 5-5.500"/></svg></div>
+      <div class="card"><b>Delivered</b><span>Order reached you</span></div>
+    </li>
+  </ol>
+  <button class="cancel" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>
+    Cancel Order
+  </button>
+ </div>
+</main>
+<script>
+  // Apni app ka cancel logic yahan jodein
+  document.querySelector('.cancel').addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('cancel-order'));
+  });
+</script>
+</body>
+</html>
